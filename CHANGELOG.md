@@ -1,81 +1,18 @@
-# Change Log
+# C CallWeave 更新记录
 
-## 1.0.14
-- feat: add `bottom` to `crelation.relationsPosition`, showing the call chain in the bottom panel (next to Terminal / Problems / Output)
-- feat: show a hint and a switch button in the empty relations view
-- refactor: rename `crelation.relationsPanelMode` to `crelation.relationsTabMode` and drop its `panel` value. **The old setting name is no longer read**, so re-set the value if you had changed it
-- fix: keep the tree vertically centered when the panel is resized, without losing the current zoom and pan
-- fix: `validateSyntax` called `hasError()` / `isMissing()`, which are properties rather than methods in tree-sitter 0.22
-- note: the `C Relation` tab is always present in the panel — VS Code does not allow contributing a panel container dynamically
-- chore: remove unused code, exclude the bundled `d3.min.js` from linting, and add JSDoc so the project passes `checkJs` with `strict`
+## 0.2.0
 
-## 1.0.13
-- fix: extreme slow parsing of files with large static data tables (e.g. CMSIS DSP library tables with thousands of elements) by traversing the AST with a single TreeCursor instead of per-node JS object marshalling
+- 新增「查看调用的函数」，与「查看调用者」使用同一索引。可从入口逐层展开，也可从底层反查来源。
+- 新增从下往上布局（`bottomUp`），按 `B` 翻转纵向方向。保留横向和原有纵向布局。
+- `Alt+单击` 聚焦分支；再次操作或按 `Esc` 恢复。支持多层聚焦和一键恢复所有分支。
+- 改进合并后公共节点的居中、分支间距与折线对齐，保留各处调用行的跳转。
+- 重新编写使用说明，新增三分支、双向查询调试示例。
 
-## 1.0.12
-- fix: slow parsing of a large number of preprocessing statements 
+## 0.1.0
 
-## 1.0.11
-- fix: fix crash when logLevel configuration is not set
-- fix: fix "The path argument must be of type string" error
-- fix: fix high CPU usage during database initialization
-- feat: add progress bar display during database operations
-- refactor: create DatabaseManager class with caching support
-- refactor: create ParserManager singleton for Tree-sitter operations
-- refactor: create ErrorHandler with structured error codes
-- docs: update readme
+首个独立版本，基于 [SingleMoonlight/crelation](https://github.com/SingleMoonlight/crelation) 的 C Relation 1.0.14（MIT）。由用户提出需求，OpenAI Codex 实现本衍生版的修改并编写测试与说明。
 
-## 1.0.10
-- refactor: use an iterative approach to traverse the directory and the AST to avoid stack overflow
-- docs: update readme
-
-## 1.0.9
-- feat: add setting that set the mode of the relations panel
-- feat: add setting that set the interval to update the database automatically
-- feat: support print log to the output panel
-- refactor: optimize the logic of the scan and improve the speed of the scan
-- chore: optimize the layout and description of the settings
-- docs: update readme
-
-## 1.0.8
-- fix: only show relations when editor has selection
-- docs: update readme, add custom shortcut key description
-
-## 1.0.7
-
-- fix: migrate data failed when using multilevel directory
-- docs: update readme
-
-## 1.0.6
-
-- fix: show relations failed if change the data save path
-- feat: add setting that set the position of relations shown
-- feat: display the function name in the panel title
-
-## 1.0.5
-
-- feat: add auto init database setting
-- docs: update readme
-
-## 1.0.4
-
-- fix: fix dynamic import nanoid error
-- chore: modify default log level to error
-- docs: update readme
-
-## 1.0.3
-
-- fix: fix promise error when running init command
-- chore: create license with MIT
-
-## 1.0.2
-
-- chore: modify minimum required version of VS Code to 1.60.0
-
-## 1.0.1
-
-- docs: update readme
-
-## 1.0.0
-
-Initial release of C Relation plugin.
+- 支持用 `callweave.exclude` 排除文件和目录，规则变化后更新索引。
+- 使用淡虚线逐对合并或还原重复调用者，保留多个调用位置及源码跳转。
+- 修正短分支对齐，支持横向和纵向布局、缩放、拖动与自动适应。
+- 使用独立命令、面板、图标与数据库，不迁移旧版数据。

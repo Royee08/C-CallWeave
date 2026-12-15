@@ -18,10 +18,11 @@ function registerCommand(context, commandName, callback) {
  */
 function initCommand(context)
 {
-	registerCommand(context, 'crelation.init', api.initDatabase);
-	registerCommand(context, 'crelation.update', api.updateDatabase);
-	registerCommand(context, 'crelation.forceUpdate', api.forceUpdateDatabase);
-	registerCommand(context, 'crelation.showRelations', api.showRelations);
+	registerCommand(context, 'callweave.init', api.initDatabase);
+	registerCommand(context, 'callweave.update', api.updateDatabase);
+	registerCommand(context, 'callweave.forceUpdate', api.forceUpdateDatabase);
+	registerCommand(context, 'callweave.showRelations', api.showRelations);
+	registerCommand(context, 'callweave.showCallees', ctx => api.showRelations(ctx, 'callees'));
 
 	api.autoInitDatabase();
 	api.autoUpdateDatabase(context);

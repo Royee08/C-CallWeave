@@ -33,6 +33,7 @@ const { print } = require('../frame/channel');
  * @typedef {Object} DatabaseCache
  * @property {FunctionDefinitions | null} functionDefinitions
  * @property {FunctionCalls | null} functionCalls
+ * @property {string} excludeSignature
  * @property {number | null} lastScanTime
  */
 
@@ -45,8 +46,10 @@ class DatabaseManager {
         this.cache = {
             functionDefinitions: null,
             functionCalls: null,
+            excludeSignature: '[]',
             lastScanTime: null
         };
+        this.outgoing = null;
         this.cacheTimestamp = 0;
         this.fileNames = {
             definitions: 'function_definitions.json',
@@ -62,8 +65,10 @@ class DatabaseManager {
         this.cache = {
             functionDefinitions: null,
             functionCalls: null,
+            excludeSignature: '[]',
             lastScanTime: null
         };
+        this.outgoing = null;
         this.cacheTimestamp = 0;
         print('debug', 'Cache cleared.');
     }
@@ -99,8 +104,11 @@ class DatabaseManager {
             ]);
 
             this.cache.functionDefinitions = JSON.parse(defData);
+            this.outgoing = null;
             this.cache.functionCalls = JSON.parse(callData);
-            this.cache.lastScanTime = JSON.parse(timeData).lastScanTime || 0;
+            const metadata = JSON.parse(timeData);
+            this.cache.lastScanTime = metadata.lastScanTime || 0;
+            this.cache.excludeSignature = metadata.excludeSignature ?? '[]';
             this.cacheTimestamp = Date.now();
 
             print('info', 'Database cache loaded successfully.');
@@ -108,17 +116,28 @@ class DatabaseManager {
             print('error', 'Failed to load database cache.', error);
             // 初始化为空对象，避免后续错误
             this.cache.functionDefinitions = {};
+            this.outgoing = null;
             this.cache.functionCalls = {};
             this.cache.lastScanTime = 0;
+            this.cache.excludeSignature = '[]';
         }
+    }
+
+    /**
+     * 排除规则改变时，原先被排除的文件可能早于上次扫描，必须重新收集。
+     */
+    async getExcludeSignature() {
+        await this.loadCache();
+        return this.cache.excludeSignature;
     }
 
     /**
      * 保存所有数据
      * @param {FunctionDefinitions} functionDefinitions 函数定义数据
      * @param {FunctionCalls} functionCalls 函数调用数据
+     * @param {string} excludeSignature 本轮生效的排除规则
      */
-    async saveAll(functionDefinitions, functionCalls) {
+    async saveAll(functionDefinitions, functionCalls, excludeSignature = '[]') {
         try {
             const dbPath = await getProjectDatabasePath();
             const timestamp = Date.now();
@@ -135,14 +154,16 @@ class DatabaseManager {
                 ),
                 fs.writeFile(
                     path.join(dbPath, this.fileNames.timestamp),
-                    JSON.stringify({ lastScanTime: timestamp }, null, 2)
+                    JSON.stringify({ lastScanTime: timestamp, excludeSignature }, null, 2)
                 )
             ]);
 
             // 更新缓存
             this.cache.functionDefinitions = functionDefinitions;
+            this.outgoing = null;
             this.cache.functionCalls = functionCalls;
             this.cache.lastScanTime = timestamp;
+            this.cache.excludeSignature = excludeSignature;
             this.cacheTimestamp = Date.now();
 
             print('info', 'Database saved successfully.');
@@ -170,26 +191,43 @@ class DatabaseManager {
         }
     }
 
-    /**
-     * 获取函数调用关系
-     * @param {string} functionName 函数名
-     * @returns {Promise<FunctionCalls>}
-     */
-    async getFunctionCalls(functionName) {
-        try {
-            await this.loadCache();
-            const calls = this.cache.functionCalls || {};
-            const result = {
-                [functionName]: calls[functionName] || { calledBy: [] }
-            };
-            print('debug', `Function calls for: ${functionName}, callers: ${result[functionName].calledBy.length}`);
-            return result;
-        } catch (error) {
-            print('error', 'Failed to get function calls.', error);
-            return {
-                [functionName]: { calledBy: [] }
-            };
+    // Derive both directions from one on-disk index. Build the reverse lookup
+    // only on the first outgoing query for this snapshot, not per expansion.
+    async relations(name, mode, fromFile) {
+        await this.loadCache();
+        const calls = this.cache.functionCalls || {};
+        const definitions = this.cache.functionDefinitions || {};
+        function resolve(symbol, file) {
+            const defs = Object.hasOwn(definitions, symbol) ? definitions[symbol] : [];
+            if (defs.length === 1) return defs[0].filePath;
+            if (defs.some(d => d.filePath === file)) return file;
+            return null;
         }
+        const definitionFile = resolve(name, fromFile);
+        if (mode !== 'callees') {
+            const sites = (calls[name]?.calledBy || [])
+                .filter(site => !definitionFile || (definitions[name]?.length ?? 0) <= 1 ||
+                    resolve(name, site.filePath) === definitionFile)
+                .map(site => ({
+                    name: site.caller, filePath: site.filePath, lineNumber: site.lineNumber, definitionFile: site.filePath
+                }));
+            return {name, mode: 'callers', definitionFile, sites};
+        }
+        if (!this.outgoing) {
+            const outgoing = new Map();
+            for (const [callee, {calledBy}] of Object.entries(calls)) {
+                for (const {caller, filePath, lineNumber} of calledBy) {
+                    if (!outgoing.has(caller)) outgoing.set(caller, []);
+                    outgoing.get(caller).push({name: callee, filePath, lineNumber,
+                        definitionFile: resolve(callee, filePath)});
+                }
+            }
+            this.outgoing = outgoing;
+        }
+        const sites = (this.outgoing.get(name) || [])
+            .filter(s => !definitionFile || s.filePath === definitionFile)
+            .sort((a,b) => a.filePath.localeCompare(b.filePath) || a.lineNumber - b.lineNumber);
+        return {name, mode, definitionFile, sites};
     }
 
     /**

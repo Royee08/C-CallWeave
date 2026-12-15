@@ -1,3 +1,5 @@
+const vscode = require('vscode');
+const { compileExcludes } = require('./exclude');
 const fs = require('fs').promises;
 const path = require('path');
 const { print } = require('../frame/channel');
@@ -17,18 +19,24 @@ const { getParserManager } = require('./parser');
 async function traverseDirectory(dir, forceRescan = false, progressCallback = null) {
     const dbManager = getDatabaseManager();
     const parserManager = getParserManager();
+    const config = vscode.workspace.getConfiguration('callweave', vscode.Uri.file(dir));
+    const excludes = compileExcludes(config.get('exclude', {}));
+    if (!forceRescan && await dbManager.getExcludeSignature() !== excludes.signature) {
+        print('info', 'Exclude patterns changed. Rebuilding index.');
+        forceRescan = true;
+    }
 
     /** @type {FunctionDefinitions} */
-    let functionDefinitions = {};
+    let functionDefinitions = Object.create(null);
     /** @type {FunctionCalls} */
-    let functionCalls = {};
+    let functionCalls = Object.create(null);
     let lastScanTime = 0;
 
     // 加载已有数据和上次扫描时间戳
     if (!forceRescan) {
         try {
-            functionDefinitions = await dbManager.getAllDefinitions();
-            functionCalls = await dbManager.getAllCalls();
+            functionDefinitions = Object.assign(Object.create(null), await dbManager.getAllDefinitions());
+            functionCalls = Object.assign(Object.create(null), await dbManager.getAllCalls());
             lastScanTime = await dbManager.getLastScanTime();
         } catch(error) {
             // 文件不存在时强制全量扫描
@@ -44,23 +52,6 @@ async function traverseDirectory(dir, forceRescan = false, progressCallback = nu
     async function processFile(filePath) {
         // 相对路径以扫描根目录为基准，与数据库中保存的 filePath 保持一致
         const relativePath = path.relative(dir, filePath);
-
-        // 清除该文件的旧数据
-        for (const funcName in functionDefinitions) {
-            functionDefinitions[funcName] = functionDefinitions[funcName]
-                .filter(def => def.filePath !== relativePath);
-            if (functionDefinitions[funcName].length === 0) {
-                delete functionDefinitions[funcName];
-            }
-        }
-
-        for (const calleeName in functionCalls) {
-            functionCalls[calleeName].calledBy = functionCalls[calleeName].calledBy
-                .filter(call => call.filePath !== relativePath);
-            if (functionCalls[calleeName].calledBy.length === 0) {
-                delete functionCalls[calleeName];
-            }
-        }
 
         // 使用新的解析器解析文件
         try {
@@ -114,8 +105,8 @@ async function traverseDirectory(dir, forceRescan = false, progressCallback = nu
         }
     }
 
-    // 存储所有现存文件路径
-    const allExistingFiles = new Set();
+    // 上次扫描后未改动的文件，可直接保留其记录
+    const unchangedFiles = new Set();
     /** @type {string[]} */
     const filesToProcess = [];
 
@@ -146,15 +137,17 @@ async function traverseDirectory(dir, forceRescan = false, progressCallback = nu
                 for (const entry of entries) {
                     const fullPath = path.join(currentDir, entry.name);
                     
+                    if (!entry.isDirectory() && !parserManager.isSupported(fullPath)) continue;
+                    const relativePath = path.relative(dir, fullPath);
+                    if (excludes.matches(relativePath, entry.isDirectory())) continue;
                     if (entry.isDirectory()) {
                         dirStack.push(fullPath);
-                    } else if (parserManager.isSupported(fullPath)) {
-                        const relativePath = path.relative(dir, fullPath);
-                        allExistingFiles.add(relativePath);
-
+                    } else {
                         const stats = await fs.stat(fullPath);
                         if (forceRescan || stats.mtimeMs > lastScanTime) {
                             filesToProcess.push(fullPath);
+                        } else {
+                            unchangedFiles.add(relativePath);
                         }
                     }
                 }
@@ -168,6 +161,11 @@ async function traverseDirectory(dir, forceRescan = false, progressCallback = nu
     // 第一遍：收集文件
     await collectFiles(dir);
     
+    // 一次性移除已删除、排除及待重解析的旧记录，避免每处理一个文件都遍历全库。
+    if (!forceRescan) {
+        cleanupDeletedFiles(functionDefinitions, unchangedFiles);
+        cleanupDeletedFiles(functionCalls, unchangedFiles);
+    }
     const totalFiles = filesToProcess.length;
     print('info', `Found ${totalFiles} files to process.`);
     
@@ -187,16 +185,9 @@ async function traverseDirectory(dir, forceRescan = false, progressCallback = nu
         }
     }
 
-    print('info', 'Cleaning up deleted files.');
-    // 清理已删除文件的数据
-    if (!forceRescan) {
-        cleanupDeletedFiles(functionDefinitions, allExistingFiles);
-        cleanupDeletedFiles(functionCalls, allExistingFiles);
-    }
-
     print('info', 'Saving results.');
     // 使用DatabaseManager保存结果
-    await dbManager.saveAll(functionDefinitions, functionCalls);
+    await dbManager.saveAll(functionDefinitions, functionCalls, excludes.signature);
 }
 
 /**
@@ -209,18 +200,7 @@ async function getFunctionDefinition(functionName) {
     return await dbManager.getFunctionDefinitions(functionName);
 }
 
-/**
- * 查询函数调用关系
- * @param {string} functionName 要查询的函数名
- * @returns {Promise<FunctionCalls>} 调用关系对象
- */
-async function getFunctionCalls(functionName) {
-    const dbManager = getDatabaseManager();
-    return await dbManager.getFunctionCalls(functionName);
-}
-
 module.exports = {
     traverseDirectory,
-    getFunctionDefinition,
-    getFunctionCalls
+    getFunctionDefinition
 };

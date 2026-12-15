@@ -9,7 +9,7 @@ const { showErrorMessage, showWarningMessage } = require('../frame/message');
 /**
  * 自定义错误类型
  */
-class CRelationError extends Error {
+class CallWeaveError extends Error {
     /**
      * @param {string} message 错误消息
      * @param {string} code 错误代码
@@ -17,7 +17,7 @@ class CRelationError extends Error {
      */
     constructor(message, code, details = null) {
         super(message);
-        this.name = 'CRelationError';
+        this.name = 'CallWeaveError';
         this.code = code;
         this.details = details;
         this.timestamp = new Date().toISOString();
@@ -106,7 +106,7 @@ class ErrorHandler {
         // 记录错误
         const errorInfo = {
             message: err.message,
-            code: err instanceof CRelationError ? err.code : ErrorCodes.UNKNOWN_ERROR,
+            code: err instanceof CallWeaveError ? err.code : ErrorCodes.UNKNOWN_ERROR,
             stack: err.stack,
             context: context,
             timestamp: new Date().toISOString()
@@ -130,7 +130,7 @@ class ErrorHandler {
     static showUserMessage(error) {
         let userMessage = this.getUserFriendlyMessage(error);
         
-        if (error instanceof CRelationError) {
+        if (error instanceof CallWeaveError) {
             // 根据错误代码决定严重程度
             if (error.code.startsWith('ERR_4') || error.code.startsWith('ERR_5')) {
                 showWarningMessage(userMessage);
@@ -148,7 +148,7 @@ class ErrorHandler {
      * @returns {string}
      */
     static getUserFriendlyMessage(error) {
-        if (error instanceof CRelationError) {
+        if (error instanceof CallWeaveError) {
             switch (error.code) {
                 case ErrorCodes.NO_PROJECT_OPEN:
                     return 'No project is currently open. Please open a project first.';
@@ -195,10 +195,10 @@ class ErrorHandler {
      * @param {string} code 错误代码
      * @param {string} message 错误消息
      * @param {ErrorDetails | null} [details] 详细信息
-     * @returns {CRelationError}
+     * @returns {CallWeaveError}
      */
     static create(code, message, details = null) {
-        return new CRelationError(message, code, details);
+        return new CallWeaveError(message, code, details);
     }
 
     /**
@@ -280,7 +280,7 @@ class ErrorHandler {
 }
 
 module.exports = {
-    CRelationError,
+    CallWeaveError,
     ErrorCodes,
     ErrorHandler
 };

@@ -1,0 +1,11 @@
+{
+    "callweave.exclude": {
+        "**/build": true,
+        "third_party/**": true
+    },
+    "callweave.direction": "horizontal",
+    "callweave.relationsPosition": "right",
+    "callweave.relationsTabMode": "single",
+    "callweave.autoInitDatabase": false,
+    "callweave.autoUpdateInterval": 0
+}

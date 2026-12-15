@@ -1,14 +1,10 @@
 {
-  "name": "crelation",
-  "displayName": "C Relation",
-  "description": "C Language Call Chain Visualization Plugin",
+  "name": "c-callweave",
+  "displayName": "C CallWeave",
+  "description": "从入口函数跟踪执行路径，或从底层函数反查调用来源。在可缩放的 C 调用图上聚焦单条分支、合并公共节点，直接跳回调用现场。",
   "icon": "images/icon.png",
-  "publisher": "singlemoonlight",
-  "repository": {
-    "type": "git",
-    "url": "https://github.com/SingleMoonlight/crelation"
-  },
-  "version": "1.0.14",
+  "publisher": "callweave-local",
+  "version": "0.2.0",
   "engines": {
     "vscode": "^1.74.0"
   },
@@ -24,16 +20,16 @@
     "viewsContainers": {
       "panel": [
         {
-          "id": "crelationPanel",
-          "title": "C Relation",
+          "id": "callweavePanel",
+          "title": "C CallWeave",
           "icon": "images/icon.png"
         }
       ]
     },
     "views": {
-      "crelationPanel": [
+      "callweavePanel": [
         {
-          "id": "crelation.relationsView",
+          "id": "callweave.relationsView",
           "name": "Relations",
           "icon": "images/icon.png",
           "type": "webview"
@@ -42,62 +38,84 @@
     },
     "commands": [
       {
-        "command": "crelation.init",
-        "title": "C Relation: Init database"
+        "command": "callweave.init",
+        "title": "C CallWeave: Init database"
       },
       {
-        "command": "crelation.update",
-        "title": "C Relation: Update database"
+        "command": "callweave.update",
+        "title": "C CallWeave: Update database"
       },
       {
-        "command": "crelation.forceUpdate",
-        "title": "C Relation: Force update database"
+        "command": "callweave.forceUpdate",
+        "title": "C CallWeave: Force update database"
       },
       {
-        "command": "crelation.showRelations",
-        "title": "Show Relations"
+        "command": "callweave.showRelations",
+        "title": "C CallWeave: 查看调用者 (Show Callers)"
+      },
+      {
+        "command": "callweave.showCallees",
+        "title": "C CallWeave: 查看调用的函数 (Show Callees)"
       }
     ],
     "menus": {
       "editor/context": [
         {
-          "command": "crelation.showRelations",
-          "when": "editorTextFocus && editorHasSelection"
+          "command": "callweave.showRelations",
+          "when": "editorTextFocus && editorHasSelection",
+          "group": "1_callweave@1"
+        },
+        {
+          "command": "callweave.showCallees",
+          "when": "editorTextFocus && editorHasSelection",
+          "group": "1_callweave@2"
         }
       ]
     },
     "configuration": [
       {
-        "title": "Database management",
+        "title": "C CallWeave · 索引",
         "properties": {
-          "crelation.dataSavePath": {
+          "callweave.dataSavePath": {
             "order": 0,
             "type": "string",
-            "markdownDescription": "The path to save the database file. If changed, please **REBOOT** the VS Code to take effect."
+            "markdownDescription": "索引目录的绝对路径。留空使用此扩展的独立存储目录。修改后重新加载窗口并运行 `C CallWeave: Init database`。不会迁移或删除旧目录。",
+            "scope": "machine",
+            "default": ""
           },
-          "crelation.autoInitDatabase": {
+          "callweave.autoInitDatabase": {
             "order": 1,
             "type": "boolean",
             "default": false,
-            "description": "Whether to init the database automatically when opening a project."
+            "description": "打开项目时自动初始化数据库。"
           },
-          "crelation.autoUpdateInterval": {
+          "callweave.autoUpdateInterval": {
             "order": 2,
             "type": "number",
             "default": 0,
             "minimum": 0,
-            "markdownDescription": "The interval to update the database automatically when opening a project. The unit is minutes. Default is 0, which means no auto update. Changed value will take effect after **REBOOT** the VS Code."
+            "markdownDescription": "自动更新间隔（分钟）。0 表示关闭。修改后重新加载窗口。"
+          },
+          "callweave.exclude": {
+            "order": 3,
+            "type": "object",
+            "scope": "resource",
+            "default": {},
+            "additionalProperties": {
+              "type": "boolean"
+            },
+            "markdownDescription": "扫描时排除的目录或文件，路径相对于工程根目录。例：`\"**/build\": true`、`\"third_party/**\": true`。设为 `false` 可停用规则。修改后运行 `C CallWeave: Update database`，再重新查询。独立于 `files.exclude`。"
           }
         }
       },
       {
-        "title": "Webview settings",
+        "title": "C CallWeave · 关系图",
         "properties": {
-          "crelation.relationsPosition": {
+          "callweave.relationsPosition": {
             "order": 0,
             "type": "string",
             "default": "default",
-            "markdownDescription": "The position of the relations shown. When set to `bottom`, `crelation.relationsTabMode` is ignored.",
+            "markdownDescription": "The position of the relations shown. When set to `bottom`, `callweave.relationsTabMode` is ignored.",
             "enum": [
               "default",
               "right",
@@ -109,11 +127,11 @@
               "Show in the bottom panel"
             ]
           },
-          "crelation.relationsTabMode": {
+          "callweave.relationsTabMode": {
             "order": 1,
             "type": "string",
             "default": "multiple",
-            "markdownDescription": "Whether editor tabs are reused. Only takes effect when `crelation.relationsPosition` is not `bottom`.",
+            "markdownDescription": "Whether editor tabs are reused. Only takes effect when `callweave.relationsPosition` is not `bottom`.",
             "enum": [
               "multiple",
               "single"
@@ -122,13 +140,29 @@
               "Open a new tab for each relation",
               "Only show relation in one tab"
             ]
+          },
+          "callweave.direction": {
+            "order": 2,
+            "type": "string",
+            "default": "horizontal",
+            "enum": [
+              "horizontal",
+              "vertical",
+              "bottomUp"
+            ],
+            "enumDescriptions": [
+              "横向：从左到右",
+              "纵向：从上到下",
+              "纵向：从下到上，查询的函数在底部"
+            ],
+            "description": "新调用图的展开方向。图中按 V 切换横向与纵向，B 切换上下方向。布局不影响查询内容。"
           }
         }
       },
       {
-        "title": "Others",
+        "title": "C CallWeave · 日志",
         "properties": {
-          "crelation.logLevel": {
+          "callweave.logLevel": {
             "order": 0,
             "type": "string",
             "default": "error",
@@ -145,21 +179,26 @@
       }
     ]
   },
-  "scripts": {
-    "lint": "eslint .",
-    "pretest": "npm run lint",
-    "test": "vscode-test"
-  },
-  "devDependencies": {
-    "@types/mocha": "^10.0.10",
-    "@types/node": "20.x",
-    "@types/vscode": "^1.74.0",
-    "@vscode/test-cli": "^0.0.10",
-    "@vscode/test-electron": "^2.4.1",
-    "eslint": "^9.16.0"
-  },
   "dependencies": {
-    "tree-sitter": "^0.22.1",
-    "tree-sitter-c": "^0.23.4"
+    "tree-sitter": "0.22.1",
+    "tree-sitter-c": "0.23.4",
+    "picomatch": "4.0.7"
+  },
+  "license": "MIT",
+  "keywords": [
+    "C",
+    "call graph",
+    "caller",
+    "call hierarchy",
+    "tree-sitter",
+    "visualization",
+    "调用关系"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Royee08/C-CallWeave.git"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.js"
   }
 }

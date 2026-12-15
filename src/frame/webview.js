@@ -1,25 +1,44 @@
 const vscode = require('vscode');
 const fs = require('fs');
 const path = require('path');
-const parse = require('../core/parse');
+const { getDatabaseManager } = require('../core/database');
 const { print } = require('../frame/channel');
 const { getProjectPath } = require('../core/project');
-const { showInfoMessage } = require('./message');
 const { getRelationPosition, getRelationTabMode } = require('./setting');
 const { ErrorHandler } = require('../core/error');
 
-/** @typedef {import('../core/database').FunctionCalls} FunctionCalls */
+/** @typedef {Awaited<ReturnType<import('../core/database').DatabaseManager['relations']>>} RelationTree */
 
 /**
  * webview 发来的消息
  * @typedef {Object} WebviewMessage
  * @property {string} command 命令名
+ * @property {string} [mode]
+ * @property {string} [definitionFile]
+ * @property {string} [requestKey]
+ * @property {number} [queryId] 当前查询序号
  * @property {string} [nodeName] 待展开的函数名
  * @property {{ filePath: string, lineNumber: number }} [functionCallerInfo] 调用点信息
  */
 
 // 底部面板中视图的ID，必须与 package.json 中 contributes.views 的配置保持一致
-const RELATIONS_VIEW_ID = 'crelation.relationsView';
+const RELATIONS_VIEW_ID = 'callweave.relationsView';
+
+// 等前端装好所有脚本后再投递数据，避免新标签页或隐藏面板错过首条消息。
+/** @type {WeakMap<vscode.Webview, RelationTree>} */
+const queuedTrees = new WeakMap();
+/** @type {WeakSet<vscode.Webview>} */
+const ready = new WeakSet();
+
+/** @param {vscode.Webview} webview @param {RelationTree} treeData */
+function deliverTree(webview, treeData) {
+    if (!ready.has(webview)) {
+        queuedTrees.set(webview, treeData);
+        return;
+    }
+    const direction = vscode.workspace.getConfiguration('callweave').get('direction', 'horizontal');
+    webview.postMessage({ command: 'receiveTreeData', treeData, direction });
+}
 
 // 当前Webview面板实例，在单标签页模式下有效
 /** @type {vscode.WebviewPanel | null} */
@@ -32,7 +51,7 @@ let relationsView = null;
 /** @type {vscode.Disposable[]} */
 let relationsViewDisposables = [];
 // 最近一次查询的函数名和数据，视图未解析或已被销毁时暂存，待视图可见后补发
-/** @type {FunctionCalls | null} */
+/** @type {RelationTree | null} */
 let lastTreeData = null;
 /** @type {string | null} */
 let lastFuncName = null;
@@ -41,7 +60,7 @@ let lastFuncName = null;
  * 创建调用关系的树形图（编辑器标签页模式）
  * @param {vscode.ExtensionContext} context
  * @param {string} text 查询的函数名
- * @param {FunctionCalls} treeData 查询的函数掉用关系数据
+ * @param {RelationTree} treeData 查询的函数调用关系数据
  */
 function createWebviewPanel(context, text, treeData) {
     const position = getRelationPosition();
@@ -58,7 +77,7 @@ function createWebviewPanel(context, text, treeData) {
     if (tabMode === 'single' && currentPanel) {
         // 更新标题和数据
         currentPanel.title = text;
-        currentPanel.webview.postMessage({ command: 'receiveTreeData', treeData });
+        deliverTree(currentPanel.webview, treeData);
         currentPanel.reveal(column);
         print('info', 'Reusing existing panel.');
         return;
@@ -66,7 +85,7 @@ function createWebviewPanel(context, text, treeData) {
 
     print('info', 'Creating new panel.');
     const panel = vscode.window.createWebviewPanel(
-        'CRelations',
+        'callweave.graph',
         text,
         column,
         {
@@ -84,7 +103,7 @@ function createWebviewPanel(context, text, treeData) {
     }, null, context.subscriptions);
 
     panel.webview.html = getWebviewContentWithConvertedPaths(panel.webview, context, 'src/view/index.html');
-    panel.webview.postMessage({ command: 'receiveTreeData', treeData });
+    deliverTree(panel.webview, treeData);
 
     // 设置消息监听器
     panel.webview.onDidReceiveMessage(
@@ -97,7 +116,7 @@ function createWebviewPanel(context, text, treeData) {
 /**
  * 在底部面板的视图中显示调用关系（面板模式）
  * @param {string} text 查询的函数名
- * @param {FunctionCalls} treeData 查询的函数掉用关系数据
+ * @param {RelationTree} treeData 查询的函数调用关系数据
  */
 async function showInRelationsView(text, treeData) {
     lastTreeData = treeData;
@@ -105,7 +124,7 @@ async function showInRelationsView(text, treeData) {
 
     if (relationsView) {
         relationsView.title = text;
-        relationsView.webview.postMessage({ command: 'receiveTreeData', treeData });
+        deliverTree(relationsView.webview, treeData);
         print('info', 'Showing relations in the bottom panel.');
     } else {
         // 视图还没被解析（用户没打开过该视图），数据先暂存，等 resolveWebviewView 时补发
@@ -161,7 +180,7 @@ function initRelationsView(context) {
             // 视图被重新解析时补发上次的数据，避免切到其他标签再切回来后画面空白
             if (lastTreeData) {
                 webviewView.title = lastFuncName ?? undefined;
-                webviewView.webview.postMessage({ command: 'receiveTreeData', treeData: lastTreeData });
+                deliverTree(webviewView.webview, lastTreeData);
                 print('info', 'Restored the last relations data.');
             }
         }
@@ -176,7 +195,7 @@ function initRelationsView(context) {
     // 显示位置改变时刷新占位提示，说明结果会显示在哪里
     context.subscriptions.push(
         vscode.workspace.onDidChangeConfiguration(event => {
-            if (event.affectsConfiguration('crelation.relationsPosition') && relationsView) {
+            if (event.affectsConfiguration('callweave.relationsPosition') && relationsView) {
                 postRelationPosition(relationsView.webview);
             }
         })
@@ -218,14 +237,21 @@ function postRelationPosition(webview) {
 async function handleWebviewMessage(webview, message) {
     return await ErrorHandler.executeWithErrorHandling(async () => {
         switch (message.command) {
-            case 'requestPosition':
+            case 'requestPosition': {
+                ready.add(webview);
                 postRelationPosition(webview);
+                const tree = queuedTrees.get(webview);
+                if (tree) {
+                    queuedTrees.delete(webview);
+                    deliverTree(webview, tree);
+                }
                 return;
+            }
 
             case 'useBottomPosition':
                 // 占位提示里的按钮：把结果显示位置切到本面板
                 // 写入用户设置，随后会触发 onDidChangeConfiguration 刷新占位提示
-                await vscode.workspace.getConfiguration('crelation').update('relationsPosition', 'bottom', true);
+                await vscode.workspace.getConfiguration('callweave').update('relationsPosition', 'bottom', true);
                 print('info', 'Switched relationsPosition to bottom.');
                 return;
 
@@ -234,13 +260,9 @@ async function handleWebviewMessage(webview, message) {
                 if (!nodeName) {
                     return;
                 }
-                const childNodes = await parse.getFunctionCalls(nodeName);
-                if (childNodes[nodeName].calledBy.length === 0) {
-                    showInfoMessage(`No relations found for function "${nodeName}"`);
-                    return;
-                }
-                // 发送消息回webview
-                webview.postMessage({ command: 'receiveChildNodes', childNodes });
+                const childNodes = await getDatabaseManager().relations(nodeName, message.mode, message.definitionFile);
+                // 空结果也必须回复，前端据此标记叶节点。查询序号用于丢弃复用面板中的旧请求。
+                webview.postMessage({ command: 'receiveChildNodes', childNodes, requestKey: message.requestKey, queryId: message.queryId });
                 print('debug', `Fetched child nodes for: ${nodeName}`);
                 return;
 
@@ -251,8 +273,11 @@ async function handleWebviewMessage(webview, message) {
                     return;
                 }
 
-                const filePath = path.join(projectPath, functionCallerInfo.filePath);
-                const lineNumber = functionCallerInfo.lineNumber;
+                const { filePath: relativeFile, lineNumber } = functionCallerInfo;
+                if (typeof relativeFile !== 'string' || !Number.isSafeInteger(lineNumber) || lineNumber < 1) return;
+                const filePath = path.resolve(projectPath, relativeFile);
+                const relative = path.relative(projectPath, filePath);
+                if (relative.startsWith('..' + path.sep) || path.isAbsolute(relative) || !/\.[ch]$/.test(relative)) return;
 
                 const doc = await vscode.workspace.openTextDocument(filePath);
                 const editor = await vscode.window.showTextDocument(doc, {
@@ -306,7 +331,8 @@ function getWebviewContentWithConvertedPaths(webview, context, relativePath) {
     const htmlContent = fs.readFileSync(htmlPath, 'utf8');
 
     // 替换资源路径
-    const convertedContent = convertLocalPathsToWebviewUri(webview, htmlContent, extensionPath);
+    const convertedContent = convertLocalPathsToWebviewUri(webview, htmlContent, extensionPath)
+        .replaceAll('{{cspSource}}', webview.cspSource);
 
     // 返回转换后的HTML内容
     return convertedContent;

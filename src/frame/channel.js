@@ -10,7 +10,7 @@ let logLevels;
  * 创建OutputChannel
  */
 function initOutputChannel() {
-    outputChannel = vscode.window.createOutputChannel('C Relation', { log: true });
+    outputChannel = vscode.window.createOutputChannel('C CallWeave', { log: true });
     logLevels = {
         DEBUG: { level:4, log: outputChannel.debug },
         INFO: { level:3, log: outputChannel.info },
@@ -39,7 +39,7 @@ function print(type, ...messages) {
         return;
     }
     
-    const config = vscode.workspace.getConfiguration('crelation');
+    const config = vscode.workspace.getConfiguration('callweave');
     const settingLogLevel = (config.get('logLevel') || 'error').toUpperCase();
 
     if (!logLevels[settingLogLevel] || logLevels[settingLogLevel].level < logLevel.level) {
@@ -82,7 +82,7 @@ function printStructured(type, message, metadata = {}) {
         return;
     }
     
-    const config = vscode.workspace.getConfiguration('crelation');
+    const config = vscode.workspace.getConfiguration('callweave');
     const settingLogLevel = (config.get('logLevel') || 'error').toUpperCase();
 
     if (!logLevels[settingLogLevel] || logLevels[settingLogLevel].level < logLevel.level) {

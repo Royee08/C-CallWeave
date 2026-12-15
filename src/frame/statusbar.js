@@ -1,6 +1,6 @@
 const vscode = require('vscode');
 
-const textPrefix = 'C Relation: ';
+const textPrefix = 'C CallWeave: ';
 
 /** @type {vscode.StatusBarItem} */
 let statusbarItem;

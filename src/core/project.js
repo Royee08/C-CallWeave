@@ -111,6 +111,7 @@ async function addProject() {
         }
         
         const projectDataFile = path.join(savePath, 'project.json');
+        await fs.mkdir(savePath, { recursive: true });
         await fs.writeFile(projectDataFile, JSON.stringify(projects, null, 2), 'utf8');
         print('info', 'Project added successfully.');
     } catch (err) {

@@ -1,4 +1,5 @@
 const vscode = require('vscode');
+const path = require('path');
 const project = require('./project');
 const parse = require('./parse');
 const statusbar = require('../frame/statusbar');
@@ -165,7 +166,7 @@ async function autoUpdateDatabase(context) {
  * 显示函数关系图
  * @param {vscode.ExtensionContext} context
  */
-async function showRelations(context) {
+async function showRelations(context, mode = 'callers') {
     return await ErrorHandler.executeWithErrorHandling(async () => {
         // 获取当前选中的文本
         const editor = vscode.window.activeTextEditor;
@@ -175,26 +176,27 @@ async function showRelations(context) {
         }
 
         const selection = editor.selection;
-        const text = editor.document.getText(selection);
+        const text = editor.document.getText(selection).trim();
 
         if (!text || text.trim() === '') {
             showInfoMessage('Please select a function name');
             return;
         }
 
-        // 查找调用链
-        const result = await parse.getFunctionCalls(text);
-        
-        if (!result[text] || result[text].calledBy.length === 0) {
-            showInfoMessage(`No relations found for function "${text}"`);
+        const base = project.getProjectPath();
+        const file = base ? path.relative(base, editor.document.uri.fsPath) : undefined;
+        const result = await getDatabaseManager().relations(text, mode, file);
+        if (!result.sites.length) {
+            const reason = mode === 'callees' ? '没有找到它调用的函数' : '没有找到调用它的函数';
+            showInfoMessage(`${text}：${reason}。请确认索引已更新。`);
             return;
         }
-        
+        const title = mode === 'callees' ? `${text} · 被调函数` : `${text} · 调用者`;
         // 根据配置决定在底部面板还是编辑器标签页中显示
         if (getRelationPosition() === 'bottom') {
-            await showInRelationsView(text, result);
+            await showInRelationsView(title, result);
         } else {
-            createWebviewPanel(context, text, result);
+            createWebviewPanel(context, title, result);
         }
         print('info', `Showing relations for function: ${text}`);
     }, 'showRelations', { showToUser: true });
