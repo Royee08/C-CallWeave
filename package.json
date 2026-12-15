@@ -3,8 +3,8 @@
   "displayName": "C CallWeave",
   "description": "从入口函数跟踪执行路径，或从底层函数反查调用来源。在可缩放的 C 调用图上聚焦单条分支、合并公共节点，直接跳回调用现场。",
   "icon": "images/icon.png",
-  "publisher": "callweave-local",
-  "version": "0.2.0",
+  "publisher": "NaiwaStudio",
+  "version": "1.0.0",
   "engines": {
     "vscode": "^1.74.0"
   },
@@ -200,5 +200,6 @@
   },
   "scripts": {
     "test": "node --test test/*.test.js"
-  }
+  },
+  "homepage": "https://github.com/Royee08/C-CallWeave#readme"
 }

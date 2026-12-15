@@ -14,19 +14,17 @@ C CallWeave 在 VS Code 中把跨文件的 C 函数调用画成一张可以逐�
 | :---: | :---: |
 | ![三个调用者汇合到同一入口](images/callers-up.png) | ![从 main 聚焦 d 分支并合并两个 a](images/focused.png) |
 
-## 安装与调试
+## 安装
 
-需要 VS Code 桌面版、Node.js 和 npm。本项目使用原生解析模块，已在 Windows x64 和 Node.js 24 上验证。克隆后在仓库根目录运行：
+在 VS Code 桌面版的扩展面板中搜索 `@id:NaiwaStudio.c-callweave`，确认发布者为 **NaiwaStudio**。也可以在终端中运行：
 
 ```sh
-git clone https://github.com/Royee08/C-CallWeave.git
-cd C-CallWeave
-npm ci
-npm test
+code --install-extension NaiwaStudio.c-callweave
 ```
 
-- **调试**：用 VS Code 打开仓库根目录，按 `F5` 启动带有 [示例 C 工程](demo-c/README.md) 的扩展开发宿主，在新窗口按下文操作。
-- **本地安装**：运行 `npx --yes --package=@vscode/vsce@4.1.1 vsce package`，然后在扩展面板的「…」菜单中选择「从 VSIX 安装」。`callweave-local` 是本地构建标识，并非 Marketplace 发布者。请勿同时启用多个注册了 `callweave.*` 命令的版本。
+如果拿到的是 `.vsix` 文件，在扩展面板的「…」菜单中选择「从 VSIX 安装」。安装预打包版本不需要单独安装 Node.js 或编译器。
+
+使用过本地测试版的用户，请先禁用或卸载 `callweave-local.c-callweave`，避免命令冲突。正式版使用新的扩展标识，首次使用请重新建立索引。
 
 ## 打开第一张调用图
 
@@ -113,6 +111,20 @@ npm test
 - 多根工作区只扫描第一个文件夹。单图最多显示 1500 个节点，图太大时可先聚焦或折叠分支。
 - 使用原生解析模块，已在 Windows x64 桌面版 VS Code 测试，不支持纯浏览器环境。
 - C CallWeave 不自动导入 C Relation 的设置或数据库。旧版 C CallWeave 的 `callweave.showRelations` 快捷键仍对应「查看调用者」；下游查询的命令 ID 是 `callweave.showCallees`。
+
+## 从源码构建与调试
+
+仅开发和打包需要 Node.js 和 npm。本项目使用原生解析模块，已在 Windows x64 和 Node.js 24 上验证。请在终端运行：
+
+```sh
+git clone https://github.com/Royee08/C-CallWeave.git
+cd C-CallWeave
+npm ci
+npm test
+```
+
+- **调试**：用 VS Code 打开仓库根目录，按 `F5` 启动带有 [示例 C 工程](demo-c/README.md) 的扩展开发宿主，在新窗口按下文操作。
+- **打包**：在仓库根目录运行 `npx --yes --package=@vscode/vsce@4.1.1 vsce package`，生成可离线安装的 VSIX。
 
 ## License & credits
 
